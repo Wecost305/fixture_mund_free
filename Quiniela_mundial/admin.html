@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin — Fixture interactivo Mundialista 2026</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&family=Teko:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    body{ min-height: 100vh; display:flex; align-items:center; justify-content:center; padding: 18px; }
+    .admin-card{ width:min(980px,100%); background: rgba(255,255,255,.06); border:1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-soft); padding: 18px; }
+    .admin-title{ font-family: var(--font-title); font-size: 2.3rem; letter-spacing: .6px; }
+    .admin-sub{ color: var(--muted); margin-top: 6px; line-height:1.35; }
+    .admin-row{ display:grid; grid-template-columns: 1fr 150px auto; gap: 10px; margin-top: 14px; align-items: stretch; }
+    .admin-row input{ padding: 12px; border-radius: var(--radius-md); border:1px solid var(--border); background: rgba(255,255,255,.06); color: var(--text); outline: none; }
+    .admin-row input:focus{ border-color: rgba(0,229,255,.45); box-shadow: 0 0 0 3px rgba(0,229,255,.12); }
+    .admin-actions{ margin-top: 12px; display:flex; gap: 10px; flex-wrap: wrap; }
+    .admin-out{ margin-top: 14px; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--border); background: rgba(0,0,0,.25); overflow-wrap: anywhere; }
+    .admin-err{ margin-top: 10px; color: rgba(230,29,37,.95); font-weight: 600; min-height: 22px; }
+    .chip{ display:inline-flex; align-items:center; gap:8px; padding: 6px 10px; border-radius: 999px; background: rgba(255,255,255,.06); border:1px solid var(--border); color: rgba(255,255,255,.82); font-size: .92rem; }
+    .token-tools{ margin-top: 10px; display:flex; gap:10px; flex-wrap:wrap; }
+    .token-list{ margin-top: 12px; max-height: 360px; overflow:auto; border:1px solid rgba(255,255,255,.10); border-radius: 14px; }
+    .token-list table{ width:100%; border-collapse: collapse; font-size: .9rem; }
+    .token-list th, .token-list td{ padding: 9px 8px; border-top:1px solid rgba(255,255,255,.08); text-align:left; vertical-align: top; }
+    .token-list th{ position: sticky; top:0; background: rgba(12,15,34,.96); color: rgba(255,255,255,.72); }
+    .token-list code{ color: rgba(182,255,0,.94); font-size: 1rem; font-weight: 800; letter-spacing: .5px; }
+    .fixed-url{ color: rgba(255,255,255,.92); font-weight: 700; }
+    @media (max-width: 720px){ .admin-row{ grid-template-columns: 1fr; } .admin-actions .knockout-stage-btn, .token-tools .knockout-stage-btn, .token-tools .btn{ width:100%; } }
+  </style>
+</head>
+<body>
+  <div class="admin-card">
+    <div class="admin-title">Admin — Tokens de acceso</div>
+    <div class="admin-sub">
+      Genera <b>tokens cortos de un solo uso</b> para activar un dispositivo. El link de acceso se mantiene igual: <b>https://quinmund26.netlify.app/</b>. Puedes crear 1, 100, 200 o hasta 500 tokens por lote para tenerlos listos y mandarlos rápido por WhatsApp.
+    </div>
+
+    <div class="admin-row">
+      <input id="adminKey" type="password" placeholder="ADMIN_KEY (secreto)" autocomplete="off"/>
+      <input id="inviteCount" type="number" min="1" max="500" value="1" placeholder="Cantidad" />
+      <button id="btnCreate" class="knockout-stage-btn" type="button">Crear</button>
+    </div>
+
+    <div class="admin-actions">
+      <span class="chip">📌 Un token por persona/dispositivo</span>
+      <span class="chip">🧾 Puedes descargar CSV del lote</span>
+      <span class="chip">🔒 No compartas tu ADMIN_KEY</span>
+    </div>
+
+    <div id="err" class="admin-err"></div>
+
+    <div id="out" class="admin-out" style="display:none;">
+      <div><b id="batchTitle">Tokens creados:</b></div>
+      <div class="token-tools">
+        <button id="btnCopy" class="knockout-stage-btn" type="button">Copiar mensajes</button>
+        <button id="btnDownload" class="btn" type="button">Descargar CSV</button>
+        <button id="btnNew" class="btn" type="button">Crear otro lote</button>
+      </div>
+      <div class="token-list">
+        <table>
+          <thead><tr><th>#</th><th>Token corto</th><th>Link fijo</th><th>Mensaje para WhatsApp</th></tr></thead>
+          <tbody id="tokenRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let lastInvitations = [];
+
+    function getCount(){
+      const n = Number(document.getElementById('inviteCount').value || 1);
+      if (!Number.isFinite(n)) return 1;
+      return Math.max(1, Math.min(500, Math.floor(n)));
+    }
+
+    async function createInvite(){
+      const adminKey = document.getElementById('adminKey').value.trim();
+      const count = getCount();
+      const err = document.getElementById('err');
+      const out = document.getElementById('out');
+      const btn = document.getElementById('btnCreate');
+      err.textContent = '';
+      out.style.display = 'none';
+      lastInvitations = [];
+
+      if(!adminKey){
+        err.textContent = 'Ingresa tu ADMIN_KEY.';
+        return;
+      }
+
+      try{
+        btn.disabled = true;
+        btn.textContent = 'Creando…';
+        const res = await fetch('/.netlify/functions/create-invite', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-admin-key': adminKey
+          },
+          body: JSON.stringify({ count })
+        });
+
+        const data = await res.json().catch(() => ({}));
+
+        if(!res.ok){
+          err.textContent = data && data.error ? (data.error + (data.detail ? ' Detalle: ' + data.detail : '')) : ('Error ' + res.status);
+          return;
+        }
+
+        lastInvitations = Array.isArray(data.invitations) ? data.invitations : (data.token ? [data] : []);
+        renderInvitations(lastInvitations);
+        out.style.display = 'block';
+      }catch(e){
+        err.textContent = 'No se pudo conectar a las Functions. Asegúrate de estar en Netlify o netlify dev.';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Crear';
+      }
+    }
+
+    function getSiteUrl(item){
+      return item.siteUrl || item.inviteUrl || 'https://quinmund26.netlify.app/';
+    }
+
+    function getWhatsAppMessage(item){
+      const siteUrl = getSiteUrl(item);
+      return item.whatsappText || `Fixture Mundialista 2026: ${siteUrl} Token: ${item.token || ''}`;
+    }
+
+    function renderInvitations(invitations){
+      document.getElementById('batchTitle').textContent = `Tokens creados: ${invitations.length}`;
+      document.getElementById('tokenRows').innerHTML = invitations.map((item, index) => `
+        <tr>
+          <td>${index + 1}</td>
+          <td><code>${item.token || ''}</code></td>
+          <td><span class="fixed-url">${getSiteUrl(item)}</span></td>
+          <td>${getWhatsAppMessage(item)}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function copyInvite(){
+      const text = lastInvitations.map(getWhatsAppMessage).filter(Boolean).join('\n');
+      if(!text) return;
+      try{
+        await navigator.clipboard.writeText(text);
+      }catch(e){
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+    }
+
+    function downloadCSV(){
+      if(!lastInvitations.length) return;
+      const header = 'numero,token,linkFijo,mensajeWhatsApp,userId\n';
+      const rows = lastInvitations.map((item, index) => [
+        index + 1,
+        item.token || '',
+        getSiteUrl(item),
+        getWhatsAppMessage(item),
+        item.userId || ''
+      ].map(v => '"' + String(v).replaceAll('"','""') + '"').join(',')).join('\n');
+      const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `tokens-fixture-mundialista-${new Date().toISOString().slice(0,10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById('btnCreate').addEventListener('click', createInvite);
+    document.getElementById('btnCopy').addEventListener('click', copyInvite);
+    document.getElementById('btnDownload').addEventListener('click', downloadCSV);
+    document.getElementById('btnNew').addEventListener('click', () => {
+      document.getElementById('out').style.display = 'none';
+      document.getElementById('err').textContent = '';
+      lastInvitations = [];
+    });
+  </script>
+</body>
+</html>
